@@ -1,0 +1,11 @@
+pandas
+numpy
+scikit-learn
+scikit-surprise
+sentence-transformers
+torch
+fastapi
+uvicorn
+streamlit
+PyYAML
+pytest

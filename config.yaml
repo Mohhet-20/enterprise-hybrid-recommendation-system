@@ -1,0 +1,14 @@
+data:
+  movies: data/movies.csv
+  ratings: data/ratings.csv
+  tags: data/tags.csv
+embedding_model: all-MiniLM-L6-v2
+weights:
+  collaborative: 0.4
+  content: 0.3
+  embedding: 0.2
+  popularity: 0.1
+popularity:
+  min_count: 5
+evaluation:
+  k_values: [5, 10, 20]

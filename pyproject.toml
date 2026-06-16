@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "enterprise-hybrid-recommender"
+version = "0.1.0"
+description = "A production-style hybrid movie recommender with FastAPI, Streamlit, and explainable ranking."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+  { name = "Enterprise Recommender Team", email = "team@example.com" }
+]
+dependencies = [
+  "numpy",
+  "pandas",
+  "scikit-learn",
+  "scikit-surprise",
+  "sentence-transformers",
+  "torch",
+  "fastapi",
+  "uvicorn",
+  "streamlit",
+  "PyYAML",
+]
+
+[project.urls]
+"Homepage" = "https://github.com/yourusername/enterprise-hybrid-recommender"
+"Repository" = "https://github.com/yourusername/enterprise-hybrid-recommender"
