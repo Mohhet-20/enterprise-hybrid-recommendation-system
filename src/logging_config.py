@@ -11,9 +11,7 @@ os.makedirs(RESULTS_DIR, exist_ok=True)
 logger = logging.getLogger("enterprise_hybrid")
 logger.setLevel(logging.INFO)
 
-formatter = logging.Formatter(
-    "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-)
+formatter = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
 file_handler = logging.FileHandler(LOG_PATH, encoding="utf-8")
 file_handler.setFormatter(formatter)

@@ -1,121 +1,195 @@
+"""Analyst dashboard for the hybrid recommender. Run: ``streamlit run app/streamlit_app.py``."""
+
+import json
 import os
 import sys
 
+import pandas as pd
 import streamlit as st
 
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if ROOT_DIR not in sys.path:
     sys.path.append(ROOT_DIR)
 
-from src.hybrid_engine import HybridRecommendationEngine
+from src.hybrid_engine import BENCHMARK_REPORT, HybridRecommendationEngine, NotFound  # noqa: E402
 
-engine = HybridRecommendationEngine()
-engine.initialize()
+COMPONENT_LABELS = {
+    "ease": "EASE (item-item regression)",
+    "item_knn": "Item-kNN (co-rating similarity)",
+    "pure_svd": "PureSVD (latent factors)",
+    "content": "Content (genres and tags)",
+    "popularity": "Recent popularity",
+}
 
 
-def home_page() -> None:
-    st.title("Enterprise Hybrid Recommendation System")
-    st.markdown(
-        """
-        ## Production-Oriented Recommender Demo
+@st.cache_resource(show_spinner="Fitting models on the most recent training window...")
+def get_engine() -> HybridRecommendationEngine:
+    return HybridRecommendationEngine().initialize()
 
-        This project combines:
-        - content-based filtering with TF-IDF
-        - collaborative filtering with SVD
-        - semantic search with sentence embeddings
-        - hybrid ranking and explainability
-        """
+
+def catalog_options(engine: HybridRecommendationEngine) -> dict:
+    movies = engine.movies.loc[engine.data.item_ids]
+    return dict(zip(movies["title"], movies["movieId"].astype(int), strict=True))
+
+
+def ranked_table(items: list) -> pd.DataFrame:
+    rows = []
+    for rank, item in enumerate(items, start=1):
+        row = {
+            "rank": rank,
+            "movieId": item["movieId"],
+            "title": item["title"],
+            "genres": ", ".join(item["genres"]),
+            "score": item["score"],
+        }
+        row.update({COMPONENT_LABELS.get(k, k): v for k, v in item["contributions"].items()})
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def show_recommendations(result: dict) -> None:
+    if result["strategy"] == "popularity_cold_start":
+        st.info("No usable history, so these are the most popular recent titles (not personalised).")
+    if result.get("ignored_movie_ids"):
+        st.caption(f"Ignored (not in the recommendable catalog): {result['ignored_movie_ids']}")
+    table = ranked_table(result["items"])
+    st.dataframe(table, hide_index=True, use_container_width=True)
+    if result["strategy"] == "hybrid" and not table.empty:
+        st.caption("Each component column is that model's additive share of the score; the shares sum to the score.")
+        contrib = table.set_index("title")[[c for c in table.columns if c in COMPONENT_LABELS.values()]]
+        st.bar_chart(contrib, horizontal=True)
+
+
+def model_page(engine: HybridRecommendationEngine) -> None:
+    st.header("Model and offline evaluation")
+    info = engine.model_info()
+    window = info["window"]
+    cols = st.columns(4)
+    cols[0].metric("Training window", f"{window['train_start']} to {window['train_end']}")
+    cols[1].metric("Recommendable movies", f"{window['catalog_items']:,}")
+    cols[2].metric("Users", f"{window['users']:,}")
+    cols[3].metric("Positive ratings", f"{window['positives']:,}")
+    st.subheader("Hybrid weights (chosen on the validation fold)")
+    st.dataframe(
+        pd.DataFrame(
+            {
+                "component": [COMPONENT_LABELS.get(k, k) for k in info["weights"]],
+                "weight": list(info["weights"].values()),
+            }
+        ),
+        hide_index=True,
     )
-    st.write("### Dataset summary")
-    st.metric("Movies", len(engine.movies))
-    st.metric("Ratings", len(engine.ratings))
-    st.write("### Model weights")
-    st.json(engine.rank_engine.weights)
+    if not os.path.exists(BENCHMARK_REPORT):
+        st.warning("No benchmark report found. Run `python scripts/benchmark.py` to produce one.")
+        return
+    with open(BENCHMARK_REPORT, encoding="utf-8") as fh:
+        report = json.load(fh)
+    test = report["test"]
+    st.subheader("Held-out test window")
+    st.caption(
+        f"Global temporal split: trained on ratings before {test['fold']['cutoff']}, evaluated on "
+        f"{test['fold']['evaluated_warm_users']:,} returning users' ratings >= 4 from {test['fold']['cutoff']} to "
+        f"{test['fold']['end']}. 95% intervals are user-level bootstrap."
+    )
+    rows = []
+    for name, m in test["models"].items():
+        ci = m["ndcg@10_ci95"]
+        rows.append(
+            {
+                "model": COMPONENT_LABELS.get(name, name),
+                "NDCG@10": m["metrics"]["ndcg@10"],
+                "95% CI": f"{ci['low']:.4f} to {ci['high']:.4f}",
+                "Recall@20": m["metrics"]["recall@20"],
+                "HitRate@10": m["metrics"]["hit_rate@10"],
+                "Coverage@10": m["metrics"]["coverage@10"],
+                "Novelty@10 (bits)": m["metrics"]["novelty@10"],
+            }
+        )
+    st.dataframe(pd.DataFrame(rows).sort_values("NDCG@10", ascending=False), hide_index=True)
 
 
-def user_recommendations_page() -> None:
-    st.header("User Recommendations")
-    user_id = st.number_input("User ID", min_value=1, value=1)
-    top_k = st.slider("Top-K", min_value=5, max_value=50, value=10)
-    if st.button("Generate Recommendations"):
-        with st.spinner("Computing personalized recommendations..."):
-            recommendations = engine.recommend_for_user(int(user_id), top_k=top_k)
-            st.write("### Recommended Movies")
-            st.dataframe(recommendations)
+def user_page(engine: HybridRecommendationEngine) -> None:
+    st.header("Recommendations for a user")
+    user_id = st.number_input("User ID", min_value=1, value=int(engine.data.user_ids[0]), step=1)
+    top_k = st.slider("How many", 5, 50, 10)
+    show_recommendations(engine.recommend_for_user(int(user_id), top_k=top_k))
 
 
-def similar_movies_page() -> None:
-    st.header("Similar Movies Explorer")
-    title_options = engine.movies["title"].sort_values().tolist()
-    selected_title = st.selectbox("Select a movie", title_options)
-    if st.button("Find Similar Movies"):
-        selected_movie = engine.movies[engine.movies["title"] == selected_title].iloc[0]
-        with st.spinner("Searching for similar movies..."):
-            results = engine.get_similar_movies(int(selected_movie.movieId), top_k=10)
-            st.dataframe(results)
+def session_page(engine: HybridRecommendationEngine) -> None:
+    st.header("New visitor: pick movies you like")
+    st.caption("The models score a history directly (fold-in), so no account or retraining is needed.")
+    options = catalog_options(engine)
+    picked = st.multiselect("Movies you liked", sorted(options))
+    if picked:
+        show_recommendations(engine.recommend_for_history([options[t] for t in picked], top_k=10))
 
 
-def semantic_search_page() -> None:
-    st.header("Semantic Search")
-    query = st.text_input("Search query", value="space exploration science fiction")
-    top_k = st.slider("Results", min_value=5, max_value=20, value=10)
-    if st.button("Search"):
-        with st.spinner("Running semantic retrieval..."):
-            results = engine.semantic_search(query, top_k=top_k)
-            st.dataframe(results)
+def similar_page(engine: HybridRecommendationEngine) -> None:
+    st.header("Similar movies")
+    options = catalog_options(engine)
+    title = st.selectbox("Movie", sorted(options))
+    method = st.radio(
+        "Similarity",
+        ["collaborative", "content"],
+        horizontal=True,
+        help="Collaborative: rated positively by the same people. Content: shares genres and tags.",
+    )
+    results = engine.similar_movies(options[title], top_k=10, method=method)
+    if not results:
+        st.info("No similar movies with a positive similarity.")
+    st.dataframe(pd.DataFrame(results), hide_index=True, use_container_width=True)
 
 
-def explanation_page() -> None:
-    st.header("Recommendation Explanation")
-    user_id = st.number_input("User ID", min_value=1, value=1, key="explain_user")
-    title_options = engine.movies["title"].sort_values().tolist()
-    selected_title = st.selectbox("Movie title", title_options, key="explain_title")
-    if st.button("Explain"):
-        selected_movie = engine.movies[engine.movies["title"] == selected_title].iloc[0]
-        with st.spinner("Building explanation..."):
-            explanation = engine.explain(int(user_id), int(selected_movie.movieId))
-            st.json(explanation)
+def explanation_page(engine: HybridRecommendationEngine) -> None:
+    st.header("Why was this recommended?")
+    user_id = st.number_input("User ID", min_value=1, value=int(engine.data.user_ids[0]), step=1, key="xu")
+    recs = engine.recommend_for_user(int(user_id), top_k=20)
+    if recs["strategy"] != "hybrid":
+        st.info("This user has no positive ratings in the training window, so recommendations are not personalised.")
+        return
+    choice = st.selectbox("Recommended movie", [f"{m['title']} ({m['movieId']})" for m in recs["items"]])
+    movie_id = int(choice.rsplit("(", 1)[1].rstrip(")"))
+    try:
+        exp = engine.explain(int(user_id), movie_id)
+    except NotFound as exc:
+        st.error(str(exc))
+        return
+    st.metric("Rank among unseen movies", exp["rank_among_unseen"])
+    st.bar_chart(pd.Series({COMPONENT_LABELS.get(k, k): v for k, v in exp["contributions"].items()}), horizontal=True)
+    liked = exp["evidence"]["because_you_liked"]
+    if liked:
+        st.write("**Because you liked:** " + ", ".join(m["title"] for m in liked))
+    if exp["evidence"]["shared_content_features"]:
+        features = [f.split(":", 1)[1] for f in exp["evidence"]["shared_content_features"]]
+        st.write("**Shared genres/tags:** " + ", ".join(features))
 
 
-def evaluation_dashboard_page() -> None:
-    st.header("Evaluation Dashboard")
-    user_id = st.number_input("User ID", min_value=1, value=1, key="eval_user")
-    top_k = st.selectbox("Top K", [5, 10, 20], key="eval_top_k")
-    if st.button("Evaluate"):
-        with st.spinner("Computing evaluation metrics..."):
-            report = engine.evaluate_user(int(user_id), top_k=top_k)
-            st.json(report)
+def search_page(engine: HybridRecommendationEngine) -> None:
+    st.header("Semantic search")
+    query = st.text_input("Describe what you want to watch", value="space exploration")
+    if query.strip():
+        try:
+            st.dataframe(
+                pd.DataFrame(engine.semantic_search(query, top_k=10)), hide_index=True, use_container_width=True
+            )
+        except ImportError:
+            st.error("sentence-transformers is not installed; semantic search is unavailable.")
+
+
+PAGES = {
+    "Model and evaluation": model_page,
+    "User recommendations": user_page,
+    "New visitor": session_page,
+    "Similar movies": similar_page,
+    "Explanations": explanation_page,
+    "Semantic search": search_page,
+}
 
 
 def main() -> None:
-    st.set_page_config(page_title="Enterprise Recommender", layout="wide")
-    st.sidebar.title("Navigation")
-    page = st.sidebar.radio(
-        "Select a page",
-        [
-            "Home",
-            "User Recommendations",
-            "Similar Movies Explorer",
-            "Semantic Search",
-            "Recommendation Explanation",
-            "Evaluation Dashboard",
-        ],
-    )
-
-    if page == "Home":
-        home_page()
-    elif page == "User Recommendations":
-        user_recommendations_page()
-    elif page == "Similar Movies Explorer":
-        similar_movies_page()
-    elif page == "Semantic Search":
-        semantic_search_page()
-    elif page == "Recommendation Explanation":
-        explanation_page()
-    elif page == "Evaluation Dashboard":
-        evaluation_dashboard_page()
-    else:
-        st.error("Unknown page selected.")
+    st.set_page_config(page_title="Hybrid Recommender", layout="wide")
+    page = st.sidebar.radio("Page", list(PAGES))
+    PAGES[page](get_engine())
 
 
 if __name__ == "__main__":

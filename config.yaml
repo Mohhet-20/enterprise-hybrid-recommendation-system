@@ -2,13 +2,27 @@ data:
   movies: data/movies.csv
   ratings: data/ratings.csv
   tags: data/tags.csv
-embedding_model: all-MiniLM-L6-v2
+
+# The serving engine fits on the most recent `train_days` of ratings, like each fold of the offline benchmark.
+training:
+  train_days: 1095
+  positive_threshold: 4.0      # a rating >= 4 counts as a positive
+  min_item_positives: 20       # catalog: items with at least this many positives in the window
+
+# Hyperparameters and weights below were selected on the validation fold by scripts/benchmark.py
+# (reports/benchmark_ml25m.json, validation.chosen and validation.hybrid); see docs/evaluation.md.
+models:
+  popularity: {half_life_days: 7}
+  item_knn: {neighbours: 50, shrinkage: 0.0}
+  ease: {l2: 500.0}
+  pure_svd: {factors: 32}
+
 weights:
-  collaborative: 0.4
-  content: 0.3
-  embedding: 0.2
-  popularity: 0.1
-popularity:
-  min_count: 5
-evaluation:
-  k_values: [5, 10, 20]
+  ease: 0.8
+  item_knn: 0.2
+  pure_svd: 0.0
+  content: 0.0
+  popularity: 0.0
+
+semantic_search:
+  model: all-MiniLM-L6-v2

@@ -3,28 +3,29 @@ requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "enterprise-hybrid-recommender"
-version = "0.1.0"
-description = "A production-style hybrid movie recommender with FastAPI, Streamlit, and explainable ranking."
+name = "hybrid-recommender"
+version = "2.0.0"
+description = "Hybrid top-N movie recommender (EASE, item-kNN, PureSVD, content, recency popularity) with a leakage-free temporal evaluation, FastAPI service and Streamlit dashboard."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [
-  { name = "Enterprise Recommender Team", email = "team@example.com" }
-]
-dependencies = [
-  "numpy",
-  "pandas",
-  "scikit-learn",
-  "scikit-surprise",
-  "sentence-transformers",
-  "torch",
-  "fastapi",
-  "uvicorn",
-  "streamlit",
-  "PyYAML",
-]
+authors = [{ name = "Mohhet" }]
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
 
 [project.urls]
-"Homepage" = "https://github.com/yourusername/enterprise-hybrid-recommender"
-"Repository" = "https://github.com/yourusername/enterprise-hybrid-recommender"
+Repository = "https://github.com/Mohhet-20/enterprise-hybrid-recommendation-system"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["venv", "notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
