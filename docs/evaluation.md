@@ -121,12 +121,42 @@ well-known titles. A new user's first ratings therefore largely reproduce the si
 "predicts" that screen. The serving engine uses the validation-chosen popularity component (7-day half-life) for
 cold users; the test fold was not used to pick between these two rows.
 
+## Item cold start (titles outside the catalog)
+
+The collaborative models only rank catalog items (at least 20 positives in the training window), so about 6–8% of
+held-out positives can never be recommended by them. `scripts/cold_start_items.py` measures what can be done for
+those titles. For each warm user with at least one positive on a non-catalog title in the evaluation window, it
+ranks the pool of non-catalog titles that anyone rated in that window. On the test fold that is 28,727 titles, and
+the 2,016 users have 5.2 relevant titles each on average. The pool is mostly rarely rated older films, not only new
+releases. Already-rated titles are excluded.
+
+| Method | NDCG@10 (95% CI) | Recall@20 | HitRate@10 |
+|--------|------------------|-----------|------------|
+| Blend: 0.1 content + 0.9 newest (z-scores) | 0.0050 (0.0033 to 0.0070) | 0.0091 | 0.023 |
+| Content (genres + tags before the cutoff) | 0.0027 (0.0016 to 0.0041) | 0.0045 | 0.013 |
+| Newest first (year in the title) | 0.0005 (0.0002 to 0.0009) | 0.0021 | 0.005 |
+| Random (mean of 5 seeds) | 0.0002 (0.0001 to 0.0004) | 0.0006 | 0.002 |
+
+* **Content does carry signal for unrated titles.** It beats random by +0.0025 NDCG@10 (paired 95% CI +0.0013 to
+  +0.0039) and newest-first by +0.0022 (+0.0010 to +0.0036).
+* **Combining content with release year beats both.** The blend weight was chosen on the validation fold (content
+  weight 0.1 of 0.0 to 1.0 in steps of 0.1). On test the blend beats content by +0.0023 (+0.0009 to +0.0039).
+* **The absolute numbers are very low.** About 2% of users get a relevant title in a top 10 drawn from almost 29,000
+  candidates. This is a fallback for titles nothing else can rank, not a recommender in its own right.
+* **Newest-first is unstable.** It scored 0.0052 on validation and 0.0005 on test.
+* **The pool uses future information.** It contains only titles someone rated in the evaluation window, which no
+  live system would know in advance. Every method gets the same pool, so the comparison is fair, but the absolute
+  numbers are optimistic.
+* **The blend is not used in serving.** Serving still recommends catalog items only.
+
+Reproduce with `python scripts/cold_start_items.py` (under 3 minutes); the report is
+`reports/cold_start_items.json`.
+
 ## Limitations
 
 * The confidence intervals capture variation between users inside one test fold. Three periods (above) show the
   ranking of the top models is stable, but three periods are too few to put an interval on between-period variation.
-* Item cold start is not evaluated: the catalog only contains items with at least 20 positives, so newly released
-  titles are never candidates for any model, including content.
+* Item cold start is evaluated separately (above), and the serving engine still only recommends catalog items.
 * Relevance is binary (rating ≥ 4). Ratings below 4 count as seen and are excluded from candidates, but they are
   not used as negative signals.
 * MovieLens users rate films they watched long ago, so "held-out" means *rated later*, not *watched later*.

@@ -65,6 +65,7 @@ ratings.csv ──► parquet cache ──► training window (last 3 years) ─
 | `app/api.py` | FastAPI app (`create_app`), Pydantic schemas |
 | `app/streamlit_app.py` | Dashboard |
 | `scripts/benchmark.py` | Offline protocol: tune on validation, refit and report on test |
+| `src/cold_start.py`, `scripts/cold_start_items.py` | Item cold start: ranking titles outside the catalog |
 
 ## Setup
 
@@ -117,8 +118,9 @@ They cover:
 
 ## Limitations
 
-These are evaluated offline on one public dataset, with one temporal split and no online feedback. Item cold start
-(titles with fewer than 20 positives) is outside the catalog and not evaluated. Details are in
+These are evaluated offline on one public dataset, with no online feedback. Titles with fewer than 20 positives are
+outside the serving catalog. An offline check shows that content plus release year can rank them better than chance
+(NDCG@10 0.005 against 0.0002 for random), but serving does not use it yet. Details are in
 [docs/evaluation.md](docs/evaluation.md#limitations).
 
 ## License
