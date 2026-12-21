@@ -53,7 +53,7 @@ def show_recommendations(result: dict) -> None:
     if result.get("ignored_movie_ids"):
         st.caption(f"Ignored (not in the recommendable catalog): {result['ignored_movie_ids']}")
     table = ranked_table(result["items"])
-    st.dataframe(table, hide_index=True, use_container_width=True)
+    st.dataframe(table, hide_index=True, width="stretch")
     if result["strategy"] == "hybrid" and not table.empty:
         st.caption("Each component column is that model's additive share of the score; the shares sum to the score.")
         contrib = table.set_index("title")[[c for c in table.columns if c in COMPONENT_LABELS.values()]]
@@ -137,7 +137,7 @@ def similar_page(engine: HybridRecommendationEngine) -> None:
     results = engine.similar_movies(options[title], top_k=10, method=method)
     if not results:
         st.info("No similar movies with a positive similarity.")
-    st.dataframe(pd.DataFrame(results), hide_index=True, use_container_width=True)
+    st.dataframe(pd.DataFrame(results), hide_index=True, width="stretch")
 
 
 def explanation_page(engine: HybridRecommendationEngine) -> None:
@@ -169,9 +169,7 @@ def search_page(engine: HybridRecommendationEngine) -> None:
     query = st.text_input("Describe what you want to watch", value="space exploration")
     if query.strip():
         try:
-            st.dataframe(
-                pd.DataFrame(engine.semantic_search(query, top_k=10)), hide_index=True, use_container_width=True
-            )
+            st.dataframe(pd.DataFrame(engine.semantic_search(query, top_k=10)), hide_index=True, width="stretch")
         except ImportError:
             st.error("sentence-transformers is not installed; semantic search is unavailable.")
 

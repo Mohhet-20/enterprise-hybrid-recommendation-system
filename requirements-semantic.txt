@@ -1,4 +1,4 @@
 # Optional: semantic search (/search, the dashboard's search page). Without it those return "unavailable".
 -r requirements.txt
 sentence-transformers==5.6.0
-torch==2.12.1
+torch==2.14.1
